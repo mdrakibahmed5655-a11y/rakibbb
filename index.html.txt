@@ -1,0 +1,108 @@
+window.watchAd = async () => {
+    if (i) return; // যদি ইতিমধ্যে ক্লিক করা থাকে তবে থামবে
+
+    // ডাটাবেস থেকে বর্তমান অবস্থা নেওয়া
+    const lastTime = g.lastAdTime || 0;
+    const currentCount = g.adCount || 0; // আগে কয়টা দেখেছে
+    const now = Date.now();
+
+    // লজিক: যদি ২০ বা তার বেশি দেখা হয়ে থাকে এবং ৬০ সেকেন্ড পার না হয়
+    if (currentCount >= 20 && now - lastTime < 60e3) {
+        const waitTime = Math.ceil((60e3 - (now - lastTime)) / 1e3);
+        return void Swal.fire({
+            icon: "warning",
+            title: "বিরতি চলছে",
+            text: `২০টি টাস্ক শেষ! ${waitTime} সেকেন্ড পর আবার শুরু হবে।`,
+            background: "#1a1a2e",
+            color: "#fff",
+            confirmButtonColor: "#00d2ff"
+        });
+    }
+
+    // যদি ৬০ সেকেন্ড পার হয়ে যায়, কিন্তু কাউন্ট ২০ রয়ে গেছে, সেটা আমরা সফল হওয়ার পর রিসেট করব
+    
+    i = !0; // লোডিং ফ্ল্যাগ অন
+
+    try {
+        // Monetag বা এডের কোড কল করা
+        const d = "show_" + SETTINGS.monetagZoneId;
+        "function" == typeof window[d] && window[d]().then((() => {}));
+
+        let e;
+        // ভিডিও চলার টাইমার (এখানে ১৫ সেকেন্ড দেওয়া, চাইলে পাল্টাতে পারেন)
+        Swal.fire({
+            title: "ভিডিও চলছে...",
+            html: "অপেক্ষা করুন <b>15</b> সেকেন্ড", 
+            timer: 15e3, 
+            timerProgressBar: !0,
+            background: "#1a1a2e",
+            color: "#fff",
+            allowOutsideClick: !1,
+            showConfirmButton: !1,
+            didOpen: () => {
+                Swal.showLoading();
+                const a = Swal.getHtmlContainer().querySelector("b");
+                e = setInterval((() => {
+                    a.textContent = Math.ceil(Swal.getTimerLeft() / 1e3)
+                }), 100)
+            },
+            willClose: () => {
+                clearInterval(e)
+            }
+        }).then((async result => {
+            if (result.dismiss === Swal.DismissReason.timer) {
+                
+                // সফলভাবে দেখার পর ক্যালকুলেশন
+                let newBalance = (g.balance || 0) + SETTINGS.adReward;
+                let newCount = currentCount + 1;
+                
+                // যদি আগে ২০টা পূর্ণ হয়ে থাকে এবং বিরতি শেষ হয়ে যায়, তাহলে কাউন্ট ১ থেকে শুরু হবে (রিসেট)
+                if (currentCount >= 20 && now - lastTime >= 60e3) {
+                    newCount = 1;
+                }
+
+                let updateData = {
+                    balance: newBalance,
+                    adCount: newCount
+                };
+
+                // যদি এইমাত্র ২০ নম্বর ভিডিও দেখা শেষ হয়
+                if (newCount >= 20) {
+                    updateData.lastAdTime = Date.now(); // এইখানে ৬০ সেকেন্ডের টাইমার সেট হলো
+                    Swal.fire({
+                        icon: "success",
+                        title: "২০টি টাস্ক সম্পন্ন!",
+                        text: "৬০ সেকেন্ড বিরতি শুরু হলো।",
+                        background: "#1a1a2e",
+                        color: "#fff",
+                        timer: 3000,
+                        showConfirmButton: !1
+                    });
+                } else {
+                    // ১ থেকে ১৯ পর্যন্ত
+                    Swal.fire({
+                        icon: "success",
+                        title: `+${SETTINGS.adReward} টাকা যোগ হয়েছে!`,
+                        text: `টাস্ক সম্পন্ন: ${newCount}/20`,
+                        background: "#1a1a2e",
+                        color: "#fff",
+                        timer: 1500,
+                        showConfirmButton: !1
+                    });
+                }
+
+                // ডাটাবেস আপডেট
+                await update(ref(c, `users/${f.id}`), updateData);
+            }
+            i = !1;
+        }))
+    } catch (error) {
+        i = !1;
+        Swal.fire({
+            icon: "error",
+            text: "ভিডিও লোড হয়নি",
+            background: "#1a1a2e",
+            color: "#fff"
+        });
+    }
+}
